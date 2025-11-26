@@ -1,0 +1,14 @@
+# Stage 1: Use a builder image with shell and sed
+FROM alpine:latest AS builder
+
+# Copy the entire Kite image filesystem
+COPY --from=ghcr.io/zxh326/kite:latest / /kite-root
+
+# Find and modify the index.html file
+RUN find /kite-root -name index.html -exec sed -i "s|window.__dynamic_base__='';|window.__dynamic_base__='/kite';|g" {} +
+
+# Stage 2: Create the final image
+FROM ghcr.io/zxh326/kite:latest
+
+# Copy the modified filesystem back
+COPY --from=builder /kite-root /

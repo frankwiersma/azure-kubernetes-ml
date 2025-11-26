@@ -16,8 +16,8 @@ spec:
     spec:
       containers:
       - name: simple-api
-        image: simple-api:v1.0.0
-        imagePullPolicy: Never # Use the local image
+        image: <ACR_NAME>.azurecr.io/simple-api:latest
+        imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 5000
         livenessProbe:

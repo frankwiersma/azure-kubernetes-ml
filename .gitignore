@@ -8,3 +8,16 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Kubernetes credentials and configs
+kite-kubeconfig.yaml
+*.kubeconfig
+
+# Kite cloned repository
+kite/
+
+# Windows-specific scripts (user-specific)
+*.ps1
+
+# Dashboard JSON (user-specific)
+*-dashboard.json

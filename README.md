@@ -1,266 +1,515 @@
-## Kubernetes for ML Engineers
+# Production-Ready Kubernetes on Azure with Full Monitoring Stack
 
-#### Table of contents
+A complete, production-ready Kubernetes deployment on Azure (AKS) with monitoring, observability, and a modern Kubernetes dashboard. Deploy a fully configured cluster with a single command.
 
-- [What is this repo about?](#what-is-this-repo-about)
-- [Steps](#steps)
-    - [1. Install the tools](#1-install-the-tools)
-    - [2. Create a local Kubernetes cluster](#2-create-a-local-kubernetes-cluster)
-    - [3. Write the business logic of your app](#3-write-the-business-logic-of-your-app)
-    - [4. Containerize your app with Docker](#4-containerize-your-app-with-docker)
-    - [5. Build the Docker image and run it locally](#5-build-the-docker-image-and-run-it-locally-optional)
-    - [6. Push the Docker image to the local Kubernetes cluster](#6-push-the-docker-image-to-the-local-kubernetes-cluster)
-    - [7. Deploy the app as a Kubernetes service](#7-deploy-the-app-as-a-kubernetes-service)
-    - [8. Test it works](#8-test-it-works)
-    - [9. Run the whole thing in one go](#9-run-the-whole-thing-in-one-go)
-- [Wanna learn more Real World ML/MLOps?](#wanna-learn-more-real-world-mlmlops)
+## Architecture Overview
 
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              Internet / Users                                │
+└─────────────────────────┬───────────────────────────────────────────────────┘
+                          │
+                          │ HTTPS/HTTP
+                          │
+┌─────────────────────────▼───────────────────────────────────────────────────┐
+│                     Azure Load Balancer (Public IP)                          │
+│                                                                               │
+│  ┌────────────────────────────────────────────────────────────────────────┐ │
+│  │              Nginx Ingress Controller (v1.14.0)                        │ │
+│  │                                                                         │ │
+│  │  Path-based Routing:                                                   │ │
+│  │    /            → Kite Dashboard                                       │ │
+│  │    /health      → Sample API                                           │ │
+│  │    /grafana     → Grafana Dashboards                                   │ │
+│  │    /prometheus  → Prometheus Metrics                                   │ │
+│  └────────────────────────────────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────────────────────┘
+                          │
+          ┌───────────────┼───────────────┬───────────────┐
+          │               │               │               │
+┌─────────▼────────┐ ┌───▼──────────┐ ┌──▼──────────┐ ┌─▼─────────────┐
+│   kube-system    │ │   default    │ │ monitoring  │ │ ingress-nginx │
+│   namespace      │ │  namespace   │ │  namespace  │ │   namespace   │
+│                  │ │              │ │             │ │               │
+│ ┌──────────────┐ │ │ ┌──────────┐ │ │ ┌─────────┐ │ │               │
+│ │ Kite         │ │ │ │ simple-  │ │ │ │Prometheu│ │ │               │
+│ │ Dashboard    │ │ │ │ api      │ │ │ │s        │ │ │               │
+│ │              │ │ │ │          │ │ │ │         │ │ │               │
+│ │ • K8s Mgmt   │ │ │ │ • FastAPI│ │ │ │ • Metric│ │ │               │
+│ │ • Monitoring │ │ │ │ • Health │ │ │ │   Store │ │ │               │
+│ │ • RBAC UI    │ │ │ │   Check  │ │ │ │ • Query │ │ │               │
+│ └──────────────┘ │ │ │          │ │ │ │   Engine│ │ │               │
+│                  │ │ │ 3 Replicas│ │ │ └────▲────┘ │ │               │
+│                  │ │ └──────────┘ │ │      │      │ │               │
+│                  │ │              │ │      │      │ │               │
+│                  │ │              │ │ ┌────┴────┐ │ │               │
+│                  │ │              │ │ │ Grafana │ │ │               │
+│                  │ │              │ │ │         │ │ │               │
+│                  │ │              │ │ │ • Visual│ │ │               │
+│                  │ │              │ │ │   ize   │ │ │               │
+│                  │ │              │ │ │ • Alert │ │ │               │
+│                  │ │              │ │ │ • PVC   │ │ │               │
+│                  │ │              │ │ └─────────┘ │ │               │
+│                  │ │              │ │             │ │               │
+│                  │ │              │ │ ┌─────────┐ │ │               │
+│                  │ │              │ │ │ Kube    │ │ │               │
+│                  │ │              │ │ │ State   │ │ │               │
+│                  │ │              │ │ │ Metrics │ │ │               │
+│                  │ │              │ │ │         │ │ │               │
+│                  │ │              │ │ │ •Cluster│ │ │               │
+│                  │ │              │ │ │  Metrics│ │ │               │
+│                  │ │              │ │ └─────────┘ │ │               │
+└──────────────────┘ └──────────────┘ └─────────────┘ └───────────────┘
+          │                  │                │
+          └──────────────────┴────────────────┘
+                             │
+                   ┌─────────▼──────────┐
+                   │  AKS Node Pool     │
+                   │                    │
+                   │  • 3 Nodes         │
+                   │  • Standard_B2s    │
+                   │  • Kubenet CNI     │
+                   │  • Managed Identity│
+                   └────────────────────┘
 
-### What is this repo about?
-This is a step by step guide to help you understand the basics of Kubernetes.
+┌───────────────────────────────────────────────────────────────────────────┐
+│                    Azure Container Registry (ACR)                          │
+│                                                                             │
+│  • simple-api:latest                                                       │
+│  • Private registry attached to AKS                                        │
+│  • Pull images without credentials                                         │
+└───────────────────────────────────────────────────────────────────────────┘
+```
 
-You will learn how to build and deploy a containerized app (in this case, a simple FastAPI app)
-to a Kubernetes cluster.
+## Features
 
-Because I want you to become a Real World ML/MLOps Ninja.
+- **One-Command Deployment**: Automated Python script deploys everything
+- **Production-Ready AKS**: Managed Kubernetes with authorized IP ranges
+- **Full Monitoring Stack**:
+  - Prometheus for metrics collection
+  - Grafana for visualization
+  - Kube State Metrics for cluster state
+- **Modern Dashboard**: Kite for Kubernetes management
+- **Secure Ingress**: Nginx Ingress Controller with path-based routing
+- **Sample Application**: FastAPI app with health checks and auto-scaling
+- **Private Registry**: Azure Container Registry integrated with AKS
 
-Let's get started.
+## Prerequisites
 
-### Steps
+Before deploying, ensure you have:
 
-### 1. Install the tools
+1. **Azure CLI** installed and configured
+   ```bash
+   az --version
+   az login
+   ```
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) to create the project and manage the dependencies.
-- [Docker](https://docs.docker.com/get-docker/) to build and run docker images, including the nodes of the `kind` cluster.
-- [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/) to create a local Kubernetes cluster.
-- [kubectl](https://kubernetes.io/docs/tasks/tools/) to interact with the Kubernetes cluster.
+2. **kubectl** installed
+   ```bash
+   kubectl version --client
+   ```
 
-### 2. Create a local Kubernetes cluster
+3. **Python 3.8+** with requests library
+   ```bash
+   python3 --version
+   python3 -m pip install requests
+   ```
 
-We will use `kind` to create a local Kubernetes cluster. It will be a simple cluster that
-will run entirely on your machine, using as Kubernetes nodes simple Docker containers.
+4. An active Azure subscription
 
-A local cluster like the one we are creating here is useful for development and CI pipelines,
-where you need a minimal cluster to run integration tests for your applications.
+## Quick Start
 
-> **What about production-ready clusters?**
-> 
-> Production clusters typically consist of multiple nodes, running in a cloud provider, or
-> a private data center.
->
-> Production cluster creation, configuration, and maintenance is something you won't be doing in your day to day as ML Engineer. This is something that you either:
-> 
-> - pay your cloud provider to do it for you, like when you use AWS EKS, Google GKE, Azure AKS, etc
-> or
-> - hire a top-notch engineer like **[Marius](https://lluminarr.com/)** to do it for you, so
-> you get a solution that is cost-effective and scalable.
+Deploy the entire stack with a single command:
 
-We will create a cluster consisting of
-- 1 control plane node -> where the core Kubernetes components run
-- 2 worker nodes -> where the apps we will deploy will run.
+```bash
+python3 deploy_azure.py
+```
 
-The configuration file for the cluster is the following:
+The script will:
+1. Detect your public IP (or ask for it)
+2. Auto-generate unique resource names
+3. Create all Azure resources (AKS, ACR, Resource Group)
+4. Deploy monitoring stack (Prometheus, Grafana, Kube State Metrics)
+5. Deploy Kite dashboard
+6. Deploy sample FastAPI application
+7. Configure ingress routing
+8. Output all access URLs
+
+### Interactive Configuration
+
+The script asks only essential questions:
+
+```
+Azure region [westeurope]:
+Number of nodes [3]:
+Node VM size [Standard_B2s]:
+Detected your public IP: 203.0.113.42
+Use this IP for API server access? (y/n) [y]:
+```
+
+All resource names are auto-generated:
+- Resource Group: `rg-aks-ml-<region>`
+- AKS Cluster: `aks-ml-<region>`
+- ACR: `acrml<hash><region>` (globally unique)
+
+## Accessing Your Services
+
+After deployment, access services via the LoadBalancer public IP:
+
+| Service | URL | Credentials |
+|---------|-----|-------------|
+| Kite Dashboard | `http://<PUBLIC_IP>/` | Create on first visit |
+| Grafana | `http://<PUBLIC_IP>/grafana` | admin / admin |
+| Prometheus | `http://<PUBLIC_IP>/prometheus` | None |
+| Sample API | `http://<PUBLIC_IP>/health` | None |
+
+## Deploying Your Own Applications
+
+### Step 1: Containerize Your Application
+
+Create a Dockerfile for your application:
+
+```dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Expose port
+EXPOSE 5000
+
+# Run application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
+```
+
+### Step 2: Build and Push to ACR
+
+```bash
+# Login to ACR (if not already logged in)
+az acr login --name <your-acr-name>
+
+# Build and push image
+az acr build --registry <your-acr-name> --image myapp:v1 .
+```
+
+### Step 3: Create Kubernetes Manifests
+
+Create `manifests/myapp-deployment.yaml`:
 
 ```yaml
-# kind.yaml
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-nodes:
-  - role: control-plane
-    kubeadmConfigPatches:
-      - |
-        kind: InitConfiguration
-        nodeRegistration:
-          kubeletExtraArgs:
-            node-labels: "CriticalAddonsOnly=true,eks-k8s-version=1.29"
-
-  - role: worker
-    kubeadmConfigPatches:
-      - |
-        kind: JoinConfiguration
-        nodeRegistration:
-          kubeletExtraArgs:
-            node-labels: "CriticalAddonsOnly=true,eks-k8s-version=1.29"
-
-  - role: worker
-    labels:
-      "CriticalAddonsOnly": "true"
-      "eks-k8s-version": "1.29"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myapp
+  labels:
+    app: myapp
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      containers:
+      - name: myapp
+        image: <your-acr-name>.azurecr.io/myapp:v1
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5000
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
 ```
 
-Create the cluster with the name you want (e.g. `cluster-123`) using the above configuration:
-```bash
-kind create cluster --config kind.yaml --name cluster-123
+Create `manifests/myapp-service.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: myapp
+spec:
+  selector:
+    app: myapp
+  ports:
+    - protocol: TCP
+      port: 5000
+      targetPort: 5000
+  type: ClusterIP
 ```
 
-Set the kubectl context to the cluster we just created, so you can interact with the cluster using `kubectl`:
+### Step 4: Add Ingress Route
 
-```bash
-kubectl config use-context kind-cluster-123
+Add to `manifests/ingress.yaml`:
+
+```yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myapp
+  namespace: default
+spec:
+  ingressClassName: nginx
+  rules:
+  - http:
+      paths:
+      - path: /myapp
+        pathType: Prefix
+        backend:
+          service:
+            name: myapp
+            port:
+              number: 5000
 ```
 
-Get the list of nodes in the cluster:
-
-```bash
-kubectl get nodes
-
-NAME                        STATUS   ROLES           AGE   VERSION
-cluster-123-control-plane   Ready    control-plane   15m   v1.32.2
-cluster-123-worker          Ready    <none>          14m   v1.32.2
-cluster-123-worker2         Ready    <none>          14m   v1.32.2
-```
-
-Voila! You have a local Kubernetes cluster running on your machine.
-
-Let's now move on to the ML engineering work.
-
-#### 3. Write the business logic of your app
-
-In this case, we will create a simple FastAPI app that returns the current time when you hit the `/health` endpoint.
-
-We will use `uv` to create the project, which is the most ergonomic way to create and package your Python code.
-
-1. Create the boilerplate code with:
-    ```bash
-    uv init simple-api
-    ```
-
-2. Add FastAPI to the project:
-    ```bash
-    uv add fastapi --extra standard
-    ```
-
-3. Rename the `hello.py` file to `api.py` and copy this code:
-    ```python
-    from fastapi import FastAPI
-    from datetime import datetime
-
-    app = FastAPI()
-
-    @app.get('/health')
-    async def health():
-        return {
-            'status': 'healthy',
-            'timestamp': datetime.now().isoformat()
-        }
-    ```
-
-Feel free to adjust this code to your needs.
-
-#### 4. Containerize your app with Docker
-
-We write a [multi-stage Dockerfile](./Dockerfile) to reduce the final image size. 
-Change the python version to that one in your .venv environment.
-
-It has 2 stages:
-
-- builder -> where we install the project dependencies with `uv` and copy the code
-- runner -> where we run the FastAPI app
-
-
-#### 5. Build the Docker image and run it locally (optional)
-
-To build the image, run the following command:
+### Step 5: Deploy
 
 ```bash
-docker build -t simple-api:v1.0.0 .
+kubectl apply -f manifests/myapp-deployment.yaml
+kubectl apply -f manifests/myapp-service.yaml
+kubectl apply -f manifests/ingress.yaml
 ```
 
-And to run it locally, run the following command:
+Your app will be accessible at `http://<PUBLIC_IP>/myapp`
+
+## Project Structure
+
+```
+.
+├── deploy_azure.py              # Automated deployment script
+├── Dockerfile                   # Multi-stage Dockerfile for sample API
+├── api.py                       # FastAPI sample application
+├── manifests/
+│   ├── deployment.yaml          # Sample API deployment
+│   ├── service.yaml             # Sample API service
+│   └── ingress.yaml             # Ingress routing rules
+├── grafana-deployment.yaml      # Grafana monitoring
+├── prometheus-deployment.yaml   # Prometheus metrics
+├── kube-state-metrics.yaml      # Cluster state metrics
+└── README.md                    # This file
+```
+
+## Monitoring and Observability
+
+### Prometheus
+
+Prometheus automatically scrapes metrics from:
+- Kubernetes API server
+- Kubernetes nodes
+- cAdvisor (container metrics)
+- All pods with annotation `prometheus.io/scrape: "true"`
+
+Access Prometheus:
+```
+http://<PUBLIC_IP>/prometheus
+```
+
+Example queries:
+```promql
+# CPU usage by pod
+sum(rate(container_cpu_usage_seconds_total[5m])) by (pod)
+
+# Memory usage by namespace
+sum(container_memory_usage_bytes) by (namespace)
+
+# HTTP request rate
+rate(http_requests_total[5m])
+```
+
+### Grafana
+
+Pre-configured with Prometheus datasource. Import dashboards:
+
+1. Visit `http://<PUBLIC_IP>/grafana`
+2. Login with `admin/admin`
+3. Import dashboard by ID:
+   - Kubernetes Cluster Monitoring: `315`
+   - Node Exporter Full: `1860`
+   - Pod Metrics: `6417`
+
+### Kite Dashboard
+
+Modern Kubernetes management interface:
+
+- Real-time cluster monitoring
+- Pod logs and shell access
+- YAML editing and validation
+- RBAC management
+- Resource usage graphs
+
+## Troubleshooting
+
+### Check Pod Status
 
 ```bash
-docker run -it -p 5005:5000 simple-api:v1.0.0
+kubectl get pods --all-namespaces
 ```
-Observe how we forward the container's port 5000 to the host's port 5005.
 
-At this point, you should be able to hit the `/health` endpoint at `http://localhost:5005/health` and get the current time.
+### View Pod Logs
 
 ```bash
-curl http://localhost:5005/health
+kubectl logs -n <namespace> <pod-name>
 ```
 
-Congratulations! You have just built and run a Docker container locally.
-
-Let's now take things to the next level and run it in a Kubernetes cluster.
-
-
-#### 6. Push the Docker image to the local Kubernetes cluster
-
-Before we can deploy our app to the cluster, we need to push the Docker image to the local Kubernetes cluster.
-
-To do that, we will use the `kind` CLI to load the image into the cluster.
+### Describe Resources
 
 ```bash
-kind load docker-image simple-api:v1.0.0 --name cluster-123
+kubectl describe pod <pod-name>
+kubectl describe svc <service-name>
+kubectl describe ingress <ingress-name>
 ```
 
-#### 7. Deploy the app as a Kubernetes service
-
-Now that we have the image in the cluster, we can deploy the app as a Kubernetes service.
-
-We will need to create 2 resources:
-
-- a [deployment.yaml](./deployment.yaml) -> which will define the pods that will run the app. In our case, we will have 3 replicas of the app.
-- a [service.yaml](./service.yaml) -> which will define how to access the app from outside the cluster
-
-Don't worry about the manifests for now. Kubernetes YAML files are notoriously verbose and hard to read.
-And if you are scared of them, you are not alone. I am scared of them too.
-
-To deploy the app, we use the `kubectl` CLI to apply the Kubernetes manifests:
+### Check Ingress Controller
 
 ```bash
-kubectl apply -f deployment.yaml
-kubectl apply -f service.yaml
+kubectl get svc -n ingress-nginx
+kubectl logs -n ingress-nginx deployment/ingress-nginx-controller
 ```
 
-You can check the status of the deployment with:
+### Access Cluster
 
 ```bash
-kubectl get pods
+# Get cluster credentials
+az aks get-credentials --resource-group <rg-name> --name <cluster-name>
 
-NAME                          READY   STATUS    RESTARTS   AGE
-simple-api-7f4bbc478b-f7wdx   1/1     Running   0          5m26s
-simple-api-7f4bbc478b-fjx2m   1/1     Running   0          5m26s
-simple-api-7f4bbc478b-gfntx   1/1     Running   0          5m26s
+# View cluster info
+kubectl cluster-info
 ```
 
+## Scaling
 
-#### 8. Test it works
-
-To test that the app is working, we can use the `kubectl` CLI to port-forward the service to our local machine:
+### Scale Application
 
 ```bash
-kubectl port-forward svc/simple-api 5005:5000
+kubectl scale deployment/<deployment-name> --replicas=5
 ```
 
-And then we can hit the `/health` endpoint at `http://localhost:5005/health` and get the current time.
+### Scale AKS Cluster
 
 ```bash
-curl http://localhost:5005/health
-
-{"status":"healthy","timestamp":"2025-02-21T15:25:55.445524"}
+az aks scale --resource-group <rg-name> --name <cluster-name> --node-count 5
 ```
 
-#### 9. Run the whole thing in one go
+## Cost Management
+
+Approximate monthly costs (as of 2024):
+- AKS Cluster (3 x Standard_B2s nodes): ~$75/month
+- Load Balancer: ~$20/month
+- ACR Basic: ~$5/month
+- Storage: ~$5/month
+
+**Total**: ~$105/month
+
+To minimize costs:
+1. Use smaller VM sizes (Standard_B2s is already cost-effective)
+2. Scale down nodes when not in use
+3. Delete cluster when not needed: `az group delete --name <rg-name>`
+
+## Security Best Practices
+
+The deployment includes:
+
+- **API Server Authorization**: Only your IP can access the Kubernetes API
+- **Private Registry**: ACR is attached with managed identity (no credentials)
+- **Network Policies**: Kubenet CNI for network isolation
+- **RBAC**: Role-based access control enabled by default
+- **Managed Identity**: No stored credentials, Azure-managed identities
+
+Additional recommendations:
+- Enable Azure Policy for Kubernetes
+- Enable Azure Defender for Kubernetes
+- Use Azure Key Vault for secrets
+- Implement Pod Security Standards
+
+## Cleanup
+
+To delete all resources:
 
 ```bash
-# Create the Kubernetes cluster
-make cluster
-
-# Deploy the FastAPI app to the cluster
-make deploy
-
-# Test connecting to the app
-make test
+az group delete --name <resource-group-name> --yes --no-wait
 ```
 
-CONGRATULATIONS! You have just deployed a FastAPI app to a local Kubernetes cluster.
+This deletes:
+- AKS cluster
+- Azure Container Registry
+- Load Balancer
+- All associated networking resources
+- Resource group
 
-The sky is the limit from here.
+## Useful Commands
 
-### Wanna learn more Real World ML/MLOps?
+```bash
+# View all resources
+kubectl get all --all-namespaces
 
-Subscribe for free to my newsletter to get notified when I publish new articles and courses:
-### [👉👉🏻👉🏼👉🏽👉🏾👉🏿 Subscribe](https://paulabartabajo.substack.com/)
+# View ingress details
+kubectl get ingress --all-namespaces
 
-### [👉👉🏻👉🏼👉🏽👉🏾👉🏿 Courses](https://realworldml.net/courses)
+# Get LoadBalancer IP
+kubectl get svc -n ingress-nginx ingress-nginx-controller
+
+# View cluster nodes
+kubectl get nodes -o wide
+
+# Port forward a service (for debugging)
+kubectl port-forward svc/<service-name> 8080:80
+
+# Execute command in pod
+kubectl exec -it <pod-name> -- /bin/bash
+
+# View resource usage
+kubectl top nodes
+kubectl top pods --all-namespaces
+```
+
+## Next Steps
+
+1. **Configure Grafana Dashboards**: Import community dashboards or create custom ones
+2. **Set Up Alerts**: Configure Prometheus AlertManager for notifications
+3. **Enable Autoscaling**: Configure Horizontal Pod Autoscaler (HPA)
+4. **Add Persistent Storage**: Use Azure Disk or Azure Files for stateful apps
+5. **Implement GitOps**: Use ArgoCD or Flux for declarative deployments
+6. **Set Up CI/CD**: Integrate with GitHub Actions or Azure DevOps
+
+## Contributing
+
+Contributions are welcome! Please feel free to submit issues or pull requests.
+
+## License
+
+MIT License - feel free to use this for any project.
+
+## Resources
+
+- [Azure Kubernetes Service (AKS)](https://learn.microsoft.com/en-us/azure/aks/)
+- [Kubernetes Documentation](https://kubernetes.io/docs/)
+- [Prometheus Documentation](https://prometheus.io/docs/)
+- [Grafana Documentation](https://grafana.com/docs/)
+- [Nginx Ingress Controller](https://kubernetes.github.io/ingress-nginx/)
+- [Kite Dashboard](https://github.com/zxh326/kite)
