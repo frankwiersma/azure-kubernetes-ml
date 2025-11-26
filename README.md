@@ -1,6 +1,6 @@
-# Production-Ready Kubernetes on Azure with Full Monitoring Stack
+# Learn Kubernetes on Azure with Full Monitoring Stack
 
-A complete, production-ready Kubernetes deployment on Azure (AKS) with monitoring, observability, and a modern Kubernetes dashboard. Deploy a fully configured cluster with a single command.
+A complete learning environment for Kubernetes on Azure (AKS) with monitoring, observability, and a modern Kubernetes dashboard. Perfect for experimenting and understanding how all the pieces fit together. Deploy a fully configured cluster with a single command.
 
 ## Architecture Overview
 
@@ -84,15 +84,15 @@ A complete, production-ready Kubernetes deployment on Azure (AKS) with monitorin
 ## Features
 
 - **One-Command Deployment**: Automated Python script deploys everything
-- **Production-Ready AKS**: Managed Kubernetes with authorized IP ranges
+- **Learning-Focused AKS Setup**: Managed Kubernetes cluster for experimentation
 - **Full Monitoring Stack**:
   - Prometheus for metrics collection
   - Grafana for visualization
   - Kube State Metrics for cluster state
 - **Modern Dashboard**: Kite for Kubernetes management
-- **Secure Ingress**: Nginx Ingress Controller with path-based routing
-- **Sample Application**: FastAPI app with health checks and auto-scaling
-- **Private Registry**: Azure Container Registry integrated with AKS
+- **Ingress Configuration**: Nginx Ingress Controller with path-based routing examples
+- **Sample Application**: FastAPI app demonstrating health checks and replicas
+- **Container Registry**: Azure Container Registry integration example
 
 ## Prerequisites
 
@@ -431,21 +431,25 @@ To minimize costs:
 2. Scale down nodes when not in use
 3. Delete cluster when not needed: `az group delete --name <rg-name>`
 
-## Security Best Practices
+## Important Notes
 
-The deployment includes:
+This setup is designed for **learning and experimentation**, not production use.
 
+The deployment includes basic security features:
 - **API Server Authorization**: Only your IP can access the Kubernetes API
 - **Private Registry**: ACR is attached with managed identity (no credentials)
 - **Network Policies**: Kubenet CNI for network isolation
 - **RBAC**: Role-based access control enabled by default
-- **Managed Identity**: No stored credentials, Azure-managed identities
 
-Additional recommendations:
+For production deployments, consider:
 - Enable Azure Policy for Kubernetes
 - Enable Azure Defender for Kubernetes
 - Use Azure Key Vault for secrets
 - Implement Pod Security Standards
+- Set up proper backup and disaster recovery
+- Configure autoscaling and resource limits
+- Implement network policies
+- Use private endpoints
 
 ## Cleanup
 

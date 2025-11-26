@@ -2,8 +2,10 @@
 """
 Azure Kubernetes Cluster Deployment Script
 
-This script automates the deployment of a production-ready Kubernetes cluster on Azure
+This script automates the deployment of a Kubernetes learning environment on Azure
 with monitoring stack (Prometheus, Grafana, Kube State Metrics), Kite dashboard, and a sample API.
+
+Perfect for learning and experimenting with Kubernetes concepts.
 """
 
 import subprocess
@@ -116,7 +118,7 @@ def main():
 
     print_header("Azure Kubernetes Cluster Deployment")
 
-    print(f"\n{Colors.BOLD}This script will deploy a production-ready Kubernetes cluster with:{Colors.ENDC}")
+    print(f"\n{Colors.BOLD}This script will deploy a Kubernetes learning environment with:{Colors.ENDC}")
     print("  • Azure Kubernetes Service (AKS)")
     print("  • Azure Container Registry (ACR)")
     print("  • Nginx Ingress Controller")
@@ -125,6 +127,7 @@ def main():
     print("  • Kube State Metrics")
     print("  • Kite (Kubernetes Dashboard)")
     print("  • Sample FastAPI Application")
+    print(f"\n{Colors.WARNING}Note: This setup is for learning and experimentation, not production use.{Colors.ENDC}")
 
     # Step 1: Gather configuration
     print_header("Configuration")
